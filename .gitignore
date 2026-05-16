@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# Xcode user-specific files
+xcuserdata/
+*.xcuserdatad
+*.xcuserstate
+
+# Xcode build artifacts
+build/
+DerivedData/
+*.moved-aside
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+Packages/
+
+# Keep shared workspace data and dependency resolution, ignore user workspace state
+*.xcworkspace/xcuserdata/
+
+# Local environment or temp files
+_tmp_resources/
+*.swp
+*.swo
