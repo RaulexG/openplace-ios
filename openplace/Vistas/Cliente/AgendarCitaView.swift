@@ -7,6 +7,8 @@ struct AgendarCitaView: View {
     let negocio: BusinessModel
     let servicios: [BusinessService]
     let horarios: [BusinessHour]
+    var servicioInicialId: String? = nil
+    var fechaInicial: Date? = nil
 
     @State private var servicioSeleccionadoId = ""
     @State private var fechaSeleccionada = Date()
@@ -17,75 +19,51 @@ struct AgendarCitaView: View {
     @State private var mostrarAlerta = false
     @State private var mensajeAlerta = ""
 
+    private var servicioSeleccionado: BusinessService? {
+        servicios.first(where: { $0.id == servicioSeleccionadoId })
+    }
+
+    private var opcionesFecha: [Date] {
+        let calendario = Calendar.current
+        let inicioDia = calendario.startOfDay(for: Date())
+
+        return (0..<7).compactMap {
+            calendario.date(byAdding: .day, value: $0, to: inicioDia)
+        }
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
                 SectionHeader(title: "Agendar cita", subtitle: negocio.name)
 
-                FieldCard(title: "Servicio") {
-                    Picker("Servicio", selection: $servicioSeleccionadoId) {
-                        ForEach(servicios) { servicio in
-                            Text(servicio.name).tag(servicio.id)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(AppTheme.primary)
-                }
-
-                FieldCard(title: "Fecha") {
-                    DatePicker(
-                        "Selecciona una fecha",
-                        selection: $fechaSeleccionada,
-                        in: Date()...,
-                        displayedComponents: .date
-                    )
-                    .datePickerStyle(.graphical)
-                    .tint(AppTheme.primary)
-                }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Horarios disponibles")
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-
-                if estaCargandoDisponibilidad {
-                    ProgressView()
-                        .tint(AppTheme.primary)
-                } else if horasDisponibles.isEmpty {
-                    Text(mensajeDisponibilidad)
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.textSecondary)
-                    } else {
-                        let columnas = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
-
-                        LazyVGrid(columns: columnas, spacing: 10) {
-                            ForEach(horasDisponibles, id: \.self) { hora in
-                                Button {
-                                    horaSeleccionada = hora
-                                } label: {
-                                    Text(hora)
-                                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(horaSeleccionada == hora ? .white : AppTheme.textPrimary)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 46)
-                                        .background(horaSeleccionada == hora ? AppTheme.primary : AppTheme.cardBackground)
-                                        .cornerRadius(16)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
+                bloqueServicios
+                bloqueFechas
+                bloqueHoras
 
                 if estaGuardando {
-                    ProgressView()
-                        .tint(AppTheme.primary)
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                            .tint(AppTheme.primary)
+                        Spacer()
+                    }
                 }
             }
             .padding(20)
+            .padding(.bottom, 96)
         }
         .background(AppTheme.background)
         .safeAreaInset(edge: .bottom) {
-            VStack {
+            VStack(spacing: 10) {
+                if let servicioSeleccionado, !horaSeleccionada.isEmpty {
+                    Text("\(servicioSeleccionado.name) • \(textoFechaSeleccionada) • \(horaSeleccionada)")
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Button("Confirmar cita") {
                     Task {
                         await confirmarCita()
@@ -103,7 +81,7 @@ struct AgendarCitaView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert("OpenPlace", isPresented: $mostrarAlerta) {
             Button("Aceptar") {
-                if mensajeAlerta == "Cita confirmada" {
+                if mensajeAlerta == "Cita pendiente." {
                     dismiss()
                 }
             }
@@ -111,7 +89,8 @@ struct AgendarCitaView: View {
             Text(mensajeAlerta)
         }
         .task {
-            servicioSeleccionadoId = servicios.first?.id ?? ""
+            servicioSeleccionadoId = servicioInicialId ?? servicios.first?.id ?? ""
+            fechaSeleccionada = fechaInicial ?? opcionesFecha.first ?? Date()
             await cargarDisponibilidad()
         }
         .onChange(of: fechaSeleccionada) { _, _ in
@@ -122,6 +101,117 @@ struct AgendarCitaView: View {
         .onChange(of: servicioSeleccionadoId) { _, _ in
             Task {
                 await cargarDisponibilidad()
+            }
+        }
+    }
+
+    private var bloqueServicios: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Servicio")
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(servicios) { servicio in
+                        Button {
+                            servicioSeleccionadoId = servicio.id
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(servicio.name)
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(servicioSeleccionadoId == servicio.id ? .white : AppTheme.textPrimary)
+                                    .lineLimit(1)
+
+                                Text("\(servicio.durationMinutes) min • $\(Int(servicio.price))")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                    .foregroundStyle(servicioSeleccionadoId == servicio.id ? Color.white.opacity(0.88) : AppTheme.textSecondary)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 14)
+                            .frame(width: 180, alignment: .leading)
+                            .background(servicioSeleccionadoId == servicio.id ? AppTheme.primary : AppTheme.cardBackground)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(servicioSeleccionadoId == servicio.id ? AppTheme.primary : AppTheme.border, lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var bloqueFechas: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Dia")
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Array(opcionesFecha.enumerated()), id: \.offset) { _, fecha in
+                        Button {
+                            fechaSeleccionada = fecha
+                        } label: {
+                            VStack(spacing: 4) {
+                                Text(abreviaturaDia(fecha))
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                Text(numeroDia(fecha))
+                                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                            }
+                            .foregroundStyle(esMismaFecha(fecha, fechaSeleccionada) ? .white : AppTheme.textPrimary)
+                            .frame(width: 68, height: 72)
+                            .background(esMismaFecha(fecha, fechaSeleccionada) ? AppTheme.primary : AppTheme.cardBackground)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(esMismaFecha(fecha, fechaSeleccionada) ? AppTheme.primary : AppTheme.border, lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var bloqueHoras: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Hora")
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+
+            if estaCargandoDisponibilidad {
+                ProgressView()
+                    .tint(AppTheme.primary)
+            } else if horasDisponibles.isEmpty {
+                Text(mensajeDisponibilidad)
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .padding(.top, 4)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(horasDisponibles.enumerated()), id: \.offset) { _, hora in
+                            Button {
+                                horaSeleccionada = hora
+                            } label: {
+                                Text(hora)
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(horaSeleccionada == hora ? .white : AppTheme.textPrimary)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 46)
+                                    .background(horaSeleccionada == hora ? AppTheme.primary : AppTheme.cardBackground)
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(horaSeleccionada == hora ? AppTheme.primary : AppTheme.border, lineWidth: 1)
+                                    )
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
         }
     }
@@ -143,7 +233,7 @@ struct AgendarCitaView: View {
             return
         }
 
-        let duracion = servicios.first(where: { $0.id == servicioSeleccionadoId })?.durationMinutes ?? 30
+        let duracion = servicioSeleccionado?.durationMinutes ?? 30
         let generadas = generarHoras(
             apertura: horario.openTime,
             cierre: horario.closeTime,
@@ -183,7 +273,7 @@ struct AgendarCitaView: View {
                 fecha: fecha
             )
 
-            mensajeAlerta = "Cita confirmada"
+            mensajeAlerta = "Cita pendiente."
         } catch {
             mensajeAlerta = (error as? LocalizedError)?.errorDescription ?? "No se pudo guardar la cita"
         }
@@ -246,11 +336,34 @@ struct AgendarCitaView: View {
         return cita > Date().addingTimeInterval(300)
     }
 
+    private func abreviaturaDia(_ fecha: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_MX")
+        formatter.dateFormat = "EEE"
+        return formatter.string(from: fecha).capitalized
+    }
+
+    private func numeroDia(_ fecha: Date) -> String {
+        let dia = Calendar.current.component(.day, from: fecha)
+        return String(dia)
+    }
+
+    private func esMismaFecha(_ lhs: Date, _ rhs: Date) -> Bool {
+        Calendar.current.isDate(lhs, inSameDayAs: rhs)
+    }
+
+    private var textoFechaSeleccionada: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_MX")
+        formatter.dateFormat = "d MMM"
+        return formatter.string(from: fechaSeleccionada)
+    }
+
     private var mensajeDisponibilidad: String {
         let diaSeleccionado = diaDeNegocio(from: fechaSeleccionada)
 
         guard let horario = horarios.first(where: { $0.dayOfWeek == diaSeleccionado }) else {
-            return "Ese negocio no tiene horario configurado para este dia."
+            return "Ese negocio no tiene horario configurado para ese dia."
         }
 
         if !horario.isAvailable {

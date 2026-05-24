@@ -13,6 +13,11 @@ struct FlujoAccesoView: View {
                 }
             }
         }
+        .presentationDetents(
+            sesion.pantallaAutenticacion == .iniciarSesion
+            ? [.fraction(0.56)]
+            : [.fraction(0.68)]
+        )
     }
 }
 
@@ -48,11 +53,19 @@ struct LoginView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(sesion.estaCargando || correo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || contrasena.isEmpty)
 
-                Button("Crear cuenta") {
-                    sesion.mostrarRegistro()
+                HStack(spacing: 6) {
+                    Text("No tienes cuenta?")
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary)
+
+                    Button("Registrate") {
+                        sesion.mostrarRegistro()
+                    }
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.primary)
+                    .disabled(sesion.estaCargando)
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(sesion.estaCargando)
+                .frame(maxWidth: .infinity, alignment: .center)
 
                 if let mensaje = sesion.mensajeError {
                     Text(mensaje)
@@ -70,7 +83,7 @@ struct LoginView: View {
                 }
             }
             .padding(24)
-            .padding(.top, 32)
+            .padding(.top, 20)
         }
         .background(AppTheme.background)
         .navigationBarTitleDisplayMode(.inline)
@@ -124,11 +137,19 @@ struct RegisterView: View {
                     || contrasena.count < 6
                 )
 
-                Button("Ya tengo cuenta") {
-                    sesion.mostrarInicioSesion()
+                HStack(spacing: 6) {
+                    Text("Ya tienes cuenta?")
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary)
+
+                    Button("Inicia sesion") {
+                        sesion.mostrarInicioSesion()
+                    }
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.primary)
+                    .disabled(sesion.estaCargando)
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(sesion.estaCargando)
+                .frame(maxWidth: .infinity, alignment: .center)
 
                 if let mensaje = sesion.mensajeError {
                     Text(mensaje)
@@ -146,7 +167,7 @@ struct RegisterView: View {
                 }
             }
             .padding(24)
-            .padding(.top, 32)
+            .padding(.top, 20)
         }
         .background(AppTheme.background)
         .navigationBarTitleDisplayMode(.inline)

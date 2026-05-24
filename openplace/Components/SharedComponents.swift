@@ -135,10 +135,16 @@ struct SectionHeader: View {
 struct BusinessImageView: View {
     let business: BusinessModel
     var height: CGFloat
+    @ObservedObject private var imageStore = LocalImageStore.shared
 
     var body: some View {
         ZStack {
-            if let imageURL = business.imageURL, let url = URL(string: imageURL) {
+            let _ = imageStore.version
+            if let imagenLocal = LocalImageStore.shared.imagenNegocioLocal(negocioId: business.id) {
+                Image(uiImage: imagenLocal)
+                    .resizable()
+                    .scaledToFill()
+            } else if let imageURL = business.imageURL, let url = URL(string: imageURL) {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let image):
@@ -159,19 +165,75 @@ struct BusinessImageView: View {
     }
 
     private var fallbackImage: some View {
-        Image(business.imageName)
-            .resizable()
-            .scaledToFill()
+        Group {
+            if business.imageName.isEmpty {
+                ZStack {
+                    Rectangle()
+                        .fill(AppTheme.primarySoft)
+
+                    VStack(spacing: 10) {
+                        Image(systemName: iconoPlaceholder)
+                            .font(.system(size: 34, weight: .semibold))
+                            .foregroundStyle(AppTheme.primary)
+
+                        Text(textoPlaceholder)
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(AppTheme.primary.opacity(0.9))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(20)
+                }
+            } else {
+                Image(business.imageName)
+                    .resizable()
+                    .scaledToFill()
+            }
+        }
+    }
+
+    private var iconoPlaceholder: String {
+        let categoria = business.categoryName.lowercased()
+
+        if categoria.contains("barber") {
+            return "scissors"
+        }
+        if categoria.contains("clin") || categoria.contains("consult") {
+            return "cross.case"
+        }
+        if categoria.contains("spa") {
+            return "drop"
+        }
+        if categoria.contains("estet") {
+            return "sparkles"
+        }
+        if categoria.contains("taller") {
+            return "wrench.and.screwdriver"
+        }
+
+        return "building.2"
+    }
+
+    private var textoPlaceholder: String {
+        let categoria = business.categoryName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return categoria.isEmpty ? "Sin imagen" : categoria
     }
 }
 
 struct AvatarView: View {
     let profile: Profile?
     var size: CGFloat = 92
+    @ObservedObject private var imageStore = LocalImageStore.shared
 
     var body: some View {
         Group {
-            if let avatar = profile?.avatarURL, let url = URL(string: avatar) {
+            let _ = imageStore.version
+            if let usuarioId = profile?.id,
+               let imagenLocal = LocalImageStore.shared.avatarLocal(usuarioId: usuarioId) {
+                Image(uiImage: imagenLocal)
+                    .resizable()
+                    .scaledToFill()
+            } else if let avatar = profile?.avatarURL, let url = URL(string: avatar) {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let image):
@@ -243,7 +305,7 @@ struct BusinessCard: View {
                 .foregroundStyle(AppTheme.primary)
 
                 HStack(spacing: 8) {
-                    ForEach(slots, id: \.self) { slot in
+                    ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
                         Text(slot)
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 10)

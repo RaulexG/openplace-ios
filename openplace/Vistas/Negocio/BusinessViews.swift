@@ -10,28 +10,6 @@ private enum TabNegocio: Hashable {
     case perfil
 }
 
-private enum FiltroCitasNegocio: String, CaseIterable, Identifiable {
-    case todas
-    case pendientes
-    case aceptadas
-    case canceladas
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .todas:
-            return "Todas"
-        case .pendientes:
-            return "Pendientes"
-        case .aceptadas:
-            return "Aceptadas"
-        case .canceladas:
-            return "Canceladas"
-        }
-    }
-}
-
 struct BusinessTabView: View {
     @State private var tabSeleccionado: TabNegocio = .inicio
 
@@ -162,112 +140,223 @@ struct BusinessAppointmentsView: View {
 
     @State private var negocio: BusinessModel?
     @State private var citas: [AppointmentModel] = []
-    @State private var filtro: FiltroCitasNegocio = .todas
     @State private var estaCargando = false
+    @State private var mostrarHistorialCompleto = false
+    @State private var mensajeAlerta: String?
 
-    private var citasFiltradas: [AppointmentModel] {
-        switch filtro {
-        case .todas:
-            return citas
-        case .pendientes:
-            return citas.filter { $0.estadoVisualNegocio == .pendiente }
-        case .aceptadas:
-            return citas.filter { $0.estadoVisualNegocio == .aceptada }
-        case .canceladas:
-            return citas.filter { $0.estadoVisualNegocio == .cancelada || $0.estadoVisualNegocio == .noAtendida }
-        }
+    private var citasPendientes: [AppointmentModel] {
+        citas
+            .filter { $0.estadoVisualNegocio == .pendiente }
+            .sorted { $0.appointmentDate < $1.appointmentDate }
+    }
+
+    private var citasDeHoy: [AppointmentModel] {
+        citas
+            .filter { $0.esDeHoy && $0.status == .confirmed }
+            .sorted { $0.appointmentDate < $1.appointmentDate }
+    }
+
+    private var citasProximas: [AppointmentModel] {
+        citas
+            .filter {
+                !$0.esDeHoy
+                && !$0.isPast
+                && $0.status == .confirmed
+            }
+            .sorted { $0.appointmentDate < $1.appointmentDate }
+    }
+
+    private var citasHistorial: [AppointmentModel] {
+        citas
+            .filter {
+                $0.estadoVisualNegocio == .cancelada
+                || $0.estadoVisualNegocio == .completada
+                || $0.estadoVisualNegocio == .noAtendida
+            }
+            .sorted { $0.appointmentDate > $1.appointmentDate }
+    }
+
+    private var historialVisible: [AppointmentModel] {
+        mostrarHistorialCompleto ? citasHistorial : Array(citasHistorial.prefix(6))
     }
 
     var body: some View {
-        List {
-            Section {
-                Picker("Filtro", selection: $filtro) {
-                    ForEach(FiltroCitasNegocio.allCases) { item in
-                        Text(item.title).tag(item)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                if estaCargando {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                            .tint(AppTheme.primary)
+                        Spacer()
                     }
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-            }
+                else if citasPendientes.isEmpty && citasDeHoy.isEmpty && citasProximas.isEmpty && citasHistorial.isEmpty {
+                    AppointmentCard(
+                        title: "Sin citas por ahora",
+                        subtitle: "Cuando lleguen nuevas reservaciones apareceran aqui.",
+                        status: "Vacio",
+                        accent: AppTheme.textSecondary
+                    )
+                } else {
+                    if !citasPendientes.isEmpty {
+                        seccionCitasNegocio(
+                            titulo: "Pendientes de aprobacion",
+                            citas: citasPendientes
+                        )
+                    }
 
-            if estaCargando {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                        .tint(AppTheme.primary)
-                    Spacer()
-                }
-                .listRowBackground(Color.clear)
-            } else if citasFiltradas.isEmpty {
-                Text("No hay citas registradas por ahora.")
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .listRowBackground(Color.clear)
-            } else {
-                ForEach(citasFiltradas) { cita in
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(cita.serviceName)
-                                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                if let customerName = cita.customerName {
-                                    Text(customerName)
+                    if !citasDeHoy.isEmpty {
+                        seccionCitasNegocio(
+                            titulo: "Agenda de hoy",
+                            citas: citasDeHoy
+                        )
+                    }
+
+                    if !citasProximas.isEmpty {
+                        seccionCitasNegocio(
+                            titulo: "Proximas",
+                            citas: citasProximas
+                        )
+                    }
+
+                    if !citasHistorial.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                Text("Historial")
+                                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                                    .foregroundStyle(AppTheme.textPrimary)
+
+                                Spacer()
+
+                                HStack(spacing: 16) {
+                                    if mostrarHistorialCompleto {
+                                        Button("Ocultar") {
+                                            withAnimation(.easeInOut(duration: 0.2)) {
+                                                mostrarHistorialCompleto = false
+                                            }
+                                        }
                                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(AppTheme.textPrimary)
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                    }
+
+                                    if citasHistorial.count > 6 && !mostrarHistorialCompleto {
+                                        Button("Ver mas") {
+                                            withAnimation(.easeInOut(duration: 0.2)) {
+                                                mostrarHistorialCompleto = true
+                                            }
+                                        }
+                                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(AppTheme.primary)
+                                    }
                                 }
-                                Text("\(cita.dateText) | \(cita.timeText)")
-                                    .font(.system(size: 14, weight: .medium, design: .rounded))
-                                    .foregroundStyle(AppTheme.textSecondary)
                             }
 
-                            Spacer()
-                            EstadoCitaBadgeNegocio(estado: cita.estadoVisualNegocio)
-                                .alignmentGuide(.top) { dimension in
-                                    dimension[.top]
+                            LazyVStack(spacing: 14) {
+                                ForEach(historialVisible) { cita in
+                                    tarjetaCitaNegocio(cita)
                                 }
-                        }
-
-                        if cita.puedeGestionarseEnNegocio {
-                            HStack(spacing: 12) {
-                                Button("Aceptar") {
-                                    Task {
-                                        await cambiarEstado(citaId: cita.id, estado: .confirmed)
-                                    }
-                                }
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                .foregroundStyle(AppTheme.primary)
-
-                                Button("Cancelar") {
-                                    Task {
-                                        await cambiarEstado(citaId: cita.id, estado: .cancelled)
-                                    }
-                                }
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                .foregroundStyle(AppTheme.danger)
                             }
                         }
                     }
-                    .padding(.vertical, 6)
-                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .padding(20)
+            .padding(.bottom, 28)
         }
-        .scrollContentBackground(.hidden)
         .background(AppTheme.background)
-        .navigationTitle("Citas")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             await cargarCitas()
+        }
+        .alert("OpenPlace", isPresented: Binding(
+            get: { mensajeAlerta != nil },
+            set: { if !$0 { mensajeAlerta = nil } }
+        )) {
+            Button("Aceptar", role: .cancel) {
+                mensajeAlerta = nil
+            }
+        } message: {
+            Text(mensajeAlerta ?? "")
         }
         .task {
             await cargarCitas()
         }
     }
 
+    private func seccionCitasNegocio(titulo: String, citas: [AppointmentModel]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(titulo)
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+
+            LazyVStack(spacing: 14) {
+                ForEach(citas) { cita in
+                    tarjetaCitaNegocio(cita)
+                }
+            }
+        }
+    }
+
+    private func tarjetaCitaNegocio(_ cita: AppointmentModel) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(cita.customerName ?? "Cliente reservado")
+                        .font(.system(size: 18, weight: .semibold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+
+                    Text(cita.serviceName)
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary)
+
+                    Text(cita.resumenHorarioNegocio)
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+
+                Spacer()
+
+                EstadoCitaBadgeNegocio(estado: cita.estadoVisualNegocio)
+                    .alignmentGuide(.top) { dimension in
+                        dimension[.top]
+                    }
+            }
+
+            if cita.puedeGestionarseEnNegocio {
+                HStack(spacing: 12) {
+                    Button("Aceptar") {
+                        Task {
+                            await cambiarEstado(citaId: cita.id, estado: .confirmed)
+                        }
+                    }
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.primary)
+
+                    Button("Cancelar") {
+                        Task {
+                            await cambiarEstado(citaId: cita.id, estado: .cancelled)
+                        }
+                    }
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.danger)
+                }
+            }
+        }
+        .padding(18)
+        .background(AppTheme.cardBackground)
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(AppTheme.border, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
     private func cargarCitas() async {
         guard let ownerId = sesion.usuarioActual?.id.uuidString else { return }
 
         estaCargando = true
+        mostrarHistorialCompleto = false
 
         do {
             negocio = try await SupabaseManager.shared.obtenerNegocioDelPropietario(propietarioId: ownerId)
@@ -284,10 +373,13 @@ struct BusinessAppointmentsView: View {
     }
 
     private func cambiarEstado(citaId: String, estado: AppointmentStatus) async {
+        estaCargando = true
         do {
             try await SupabaseManager.shared.actualizarEstadoCita(citaId: citaId, estado: estado)
+            mensajeAlerta = estado == .confirmed ? "La cita fue aceptada." : "La cita fue cancelada."
             await cargarCitas()
         } catch {
+            mensajeAlerta = (error as? LocalizedError)?.errorDescription ?? "No se pudo actualizar la cita."
             estaCargando = false
         }
     }
@@ -346,6 +438,23 @@ private struct EstadoCitaBadgeNegocio: View {
 }
 
 private extension AppointmentModel {
+    var esDeHoy: Bool {
+        Calendar.current.isDateInToday(appointmentDate)
+    }
+
+    var resumenHorarioNegocio: String {
+        if esDeHoy {
+            return "Hoy | \(timeText)"
+        }
+
+        let manana = Calendar.current.date(byAdding: .day, value: 1, to: Date())
+        if let manana, Calendar.current.isDate(appointmentDate, inSameDayAs: manana) {
+            return "Manana | \(timeText)"
+        }
+
+        return "\(dateText) | \(timeText)"
+    }
+
     var estadoVisualNegocio: EstadoVisualCitaNegocio {
         switch status {
         case .cancelled:
@@ -424,6 +533,8 @@ struct BusinessServicesView: View {
                         await cargarServicios()
                     }
                 }
+                .presentationDetents([.fraction(0.52)])
+                .presentationDragIndicator(.visible)
             } else {
                 EmptyView()
             }
@@ -510,6 +621,8 @@ struct BusinessHoursView: View {
                         await cargarHorarios()
                     }
                 }
+                .presentationDetents([.fraction(0.6)])
+                .presentationDragIndicator(.visible)
             } else {
                 EmptyView()
             }
@@ -588,7 +701,7 @@ struct PerfilNegocioView: View {
                         .disabled(!estaEditando)
                         .opacity(estaEditando ? 1 : 0.78)
 
-                    AppTextField(title: "Correo electronico", text: .constant(sesion.perfilActual?.email ?? "correo@openplace.app"), icon: "envelope")
+                    AppTextField(title: "Correo electronico", text: .constant(sesion.perfilActual?.email ?? ""), icon: "envelope")
                         .disabled(true)
                         .opacity(0.78)
                 }
@@ -651,10 +764,22 @@ struct PerfilNegocioView: View {
             Text("Se guardaran los cambios de tu perfil.")
         }
         .onAppear {
-            nombre = sesion.perfilActual?.fullName ?? ""
-            telefono = sesion.perfilActual?.phone ?? ""
-            nombreOriginal = nombre
-            telefonoOriginal = telefono
+            sincronizarFormulario()
+        }
+        .onChange(of: sesion.perfilActual?.id) { _, _ in
+            sincronizarFormulario()
+        }
+        .onChange(of: sesion.estaAutenticado) { _, autenticado in
+            if !autenticado {
+                nombre = ""
+                telefono = ""
+                nombreOriginal = ""
+                telefonoOriginal = ""
+                imagenSeleccionada = nil
+                fotoSeleccionada = nil
+                estaEditando = false
+                mostrarConfirmacionGuardado = false
+            }
         }
         .onChange(of: fotoSeleccionada) { _, nuevaFoto in
             Task {
@@ -672,6 +797,13 @@ struct PerfilNegocioView: View {
         imagenSeleccionada = nil
         fotoSeleccionada = nil
         estaEditando = false
+    }
+
+    private func sincronizarFormulario() {
+        nombre = sesion.perfilActual?.fullName ?? ""
+        telefono = sesion.perfilActual?.phone ?? ""
+        nombreOriginal = nombre
+        telefonoOriginal = telefono
     }
 
     private var avatarEditable: some View {
@@ -715,6 +847,7 @@ struct EditarNegocioView: View {
     @State private var mostrarActivo: Bool
     @State private var guardando = false
     @State private var mensajeError: String?
+    @State private var mensajeAviso: String?
     @State private var fotoSeleccionada: PhotosPickerItem?
     @State private var imagenSeleccionada: Data?
     @State private var imagenTemporal: Data?
@@ -770,6 +903,12 @@ struct EditarNegocioView: View {
                         .font(.system(size: 14, weight: .medium, design: .rounded))
                         .foregroundStyle(AppTheme.danger)
                 }
+
+                if let mensajeAviso {
+                    Text(mensajeAviso)
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.warning)
+                }
             }
             .padding(20)
         }
@@ -805,21 +944,23 @@ struct EditarNegocioView: View {
     private func guardar() async {
         guardando = true
         mensajeError = nil
+        mensajeAviso = nil
 
-        let imageURL: String?
-        do {
-            if let imagenSeleccionada {
+        var imageURL: String? = negocioBase.imageURL
+        if let imagenSeleccionada {
+            LocalImageStore.shared.guardarImagenNegocio(
+                negocioId: negocioBase.id,
+                data: imagenSeleccionada
+            )
+
+            do {
                 imageURL = try await SupabaseManager.shared.subirImagenNegocio(
                     negocioId: negocioBase.id,
                     data: imagenSeleccionada
                 )
-            } else {
-                imageURL = negocioBase.imageURL
+            } catch {
+                mensajeAviso = "Se guardara la informacion, pero la imagen no pudo actualizarse."
             }
-        } catch {
-            mensajeError = (error as? LocalizedError)?.errorDescription ?? "No se pudo actualizar la imagen."
-            guardando = false
-            return
         }
 
         let negocioActualizado = BusinessModel(
@@ -1001,14 +1142,43 @@ struct EditorHorarioView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    FieldCard(title: "Dia") {
-                        Picker("Dia", selection: $dia) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Dia")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(AppTheme.textSecondary)
+
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.adaptive(minimum: 88), spacing: 10)
+                            ],
+                            spacing: 10
+                        ) {
                             ForEach(dias, id: \.0) { item in
-                                Text(item.1).tag(item.0)
+                                Button {
+                                    dia = item.0
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Text(abreviaturaDia(item.1))
+                                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                                            .foregroundStyle(dia == item.0 ? Color.white.opacity(0.88) : AppTheme.textSecondary)
+
+                                        Text(item.1)
+                                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(dia == item.0 ? .white : AppTheme.textPrimary)
+                                            .lineLimit(1)
+                                    }
+                                        .frame(maxWidth: .infinity, minHeight: 68)
+                                        .padding(.horizontal, 8)
+                                        .background(dia == item.0 ? AppTheme.primary : AppTheme.cardBackground)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .stroke(dia == item.0 ? AppTheme.primary : AppTheme.border, lineWidth: 1)
+                                        )
+                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .pickerStyle(.menu)
-                        .tint(AppTheme.primary)
                     }
 
                     AppTextField(title: "Hora de apertura", text: $apertura, icon: "sun.max")
@@ -1065,6 +1235,27 @@ struct EditorHorarioView: View {
             dismiss()
         } catch {
             mensajeError = (error as? LocalizedError)?.errorDescription ?? "No se pudo guardar el horario."
+        }
+    }
+
+    private func abreviaturaDia(_ dia: String) -> String {
+        switch dia {
+        case "Domingo":
+            return "DOM"
+        case "Lunes":
+            return "LUN"
+        case "Martes":
+            return "MAR"
+        case "Miercoles":
+            return "MIE"
+        case "Jueves":
+            return "JUE"
+        case "Viernes":
+            return "VIE"
+        case "Sabado":
+            return "SAB"
+        default:
+            return ""
         }
     }
 }

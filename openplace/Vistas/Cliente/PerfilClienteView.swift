@@ -55,7 +55,7 @@ struct PerfilClienteView: View {
                         .disabled(!estaEditando)
                         .opacity(estaEditando ? 1 : 0.78)
 
-                    AppTextField(title: "Correo electronico", text: .constant(sesion.perfilActual?.email ?? "correo@openplace.app"), icon: "envelope")
+                    AppTextField(title: "Correo electronico", text: .constant(sesion.perfilActual?.email ?? ""), icon: "envelope")
                         .disabled(true)
                         .opacity(0.78)
                 }
@@ -115,10 +115,22 @@ struct PerfilClienteView: View {
             Text("Se guardaran los cambios de tu perfil.")
         }
         .onAppear {
-            nombre = sesion.perfilActual?.fullName ?? ""
-            telefono = sesion.perfilActual?.phone ?? ""
-            nombreOriginal = nombre
-            telefonoOriginal = telefono
+            sincronizarFormulario()
+        }
+        .onChange(of: sesion.perfilActual?.id) { _, _ in
+            sincronizarFormulario()
+        }
+        .onChange(of: sesion.estaAutenticado) { _, autenticado in
+            if !autenticado {
+                nombre = ""
+                telefono = ""
+                nombreOriginal = ""
+                telefonoOriginal = ""
+                imagenSeleccionada = nil
+                fotoSeleccionada = nil
+                estaEditando = false
+                mostrarConfirmacionGuardado = false
+            }
         }
         .onChange(of: fotoSeleccionada) { _, nuevaFoto in
             Task {
@@ -152,6 +164,13 @@ struct PerfilClienteView: View {
         imagenSeleccionada = nil
         fotoSeleccionada = nil
         estaEditando = false
+    }
+
+    private func sincronizarFormulario() {
+        nombre = sesion.perfilActual?.fullName ?? ""
+        telefono = sesion.perfilActual?.phone ?? ""
+        nombreOriginal = nombre
+        telefonoOriginal = telefono
     }
 
     private var avatarEditable: some View {

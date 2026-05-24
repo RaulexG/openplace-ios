@@ -70,6 +70,7 @@ struct ContentView: View {
                 .sheet(isPresented: $mostrarAcceso) {
                     FlujoAccesoView()
                         .environmentObject(sesion)
+                        .presentationDragIndicator(.visible)
                 }
                 .onAppear {
                     cargarInicioSiHaceFalta()
@@ -78,10 +79,17 @@ struct ContentView: View {
                     protegerTabs(nuevoTab)
                 }
                 .onChange(of: sesion.estaAutenticado) { _, autenticado in
-                    guard autenticado, let tabPendiente else { return }
-                    tabSeleccionado = tabPendiente
-                    tabAnterior = tabPendiente
-                    self.tabPendiente = nil
+                    if autenticado, let tabPendiente {
+                        tabSeleccionado = tabPendiente
+                        tabAnterior = tabPendiente
+                        self.tabPendiente = nil
+                        mostrarAcceso = false
+                    } else if !autenticado {
+                        tabPendiente = nil
+                        tabSeleccionado = .inicio
+                        tabAnterior = .inicio
+                        mostrarAcceso = false
+                    }
                 }
             }
         }
@@ -131,5 +139,5 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
-        .environmentObject(SessionViewModel())
+        .environmentObject(SessionViewModel(cargarSesionInicial: false))
 }

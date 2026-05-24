@@ -15,6 +15,7 @@ struct openplaceApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(sessionViewModel)
+                .preferredColorScheme(.light)
         }
     }
 }

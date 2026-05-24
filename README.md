@@ -2,29 +2,106 @@
 
 OpenPlace es una aplicacion iOS desarrollada con SwiftUI para descubrir negocios de servicios, consultar su informacion y gestionar citas desde una experiencia pensada tanto para clientes como para propietarios.
 
-El proyecto combina una interfaz moderna con una capa de datos conectada a Supabase para autenticacion, perfiles, negocios, servicios, horarios y citas. La aplicacion cambia su flujo principal segun el rol autenticado, mostrando una experiencia de exploracion para clientes y un panel de administracion para negocios.
+La app usa Supabase para autenticacion, perfiles, negocios, servicios, horarios y citas. El flujo principal cambia segun el rol autenticado, mostrando una experiencia de exploracion para clientes y un panel de gestion para negocios.
 
-## Vista general
+## Alcance actual
 
-OpenPlace organiza la experiencia en dos recorridos principales:
+### Cliente
 
-- Cliente: explorar negocios, buscar por nombre o categoria, revisar detalle del negocio y gestionar citas.
-- Negocio: consultar el panel principal, administrar servicios, horarios, citas y la informacion del perfil o negocio.
+- Explorar negocios sin iniciar sesion
+- Buscar por nombre y categoria
+- Ver detalle de negocio
+- Consultar servicios y horarios
+- Agendar citas
+- Ver y cancelar sus citas
+- Editar perfil
 
-La app tambien permite navegacion como invitado para explorar contenido publico y protege las secciones que requieren autenticacion, como citas y perfil.
+### Negocio
 
-## Funcionalidades actuales
+- Ver panel principal
+- Revisar citas pendientes
+- Aceptar o cancelar citas
+- Administrar servicios
+- Administrar horarios
+- Editar informacion del negocio
+- Editar perfil
 
-- Autenticacion con correo y contrasena mediante Supabase.
-- Registro de usuarios y carga de perfil actual.
-- Deteccion de rol de usuario para mostrar flujo de cliente o negocio.
-- Carga de categorias y negocios desde base de datos.
-- Busqueda local de negocios por nombre, categoria o ciudad.
-- Vista detalle de negocio.
-- Consulta de servicios y horarios del negocio.
-- Consulta y gestion de citas para clientes y propietarios.
-- Actualizacion de perfil con soporte para avatar.
-- Uso de datos mock como respaldo visual cuando la carga inicial aun no esta disponible.
+## Categorias activas
+
+Actualmente OpenPlace maneja estas categorias:
+
+- Barberia
+- Clinica
+- Consultorio
+- Estetica
+- Spa
+- Taller
+
+## Negocios cargados en Supabase
+
+Al momento, el proyecto ya cuenta con estos negocios en la base de datos:
+
+- Don Morell | Barberia
+- Karina Flores Estilista Profesional
+- Masajes y Spa Tantra Paraiso
+- Clinica Nova
+- Consultorio Dental San Marcos
+- Taller Ortega Express
+
+## Cuentas demo
+
+### Cuentas de negocio
+
+Las cuentas de negocio activas en Supabase son:
+
+| Negocio | Correo | Contraseña |
+| --- | --- | --- |
+| Don Morell \| Barberia | `donmorell@openplace.com` | `OpenPlace123` |
+| Karina Flores Estilista Profesional | `karina@openplace.com` | `OpenPlace123` |
+| Masajes y Spa Tantra Paraiso | `spa@openplace.com` | `OpenPlace123` |
+| Clinica Nova | `clinicanova@openplace.com` | `OpenPlace123` |
+| Consultorio Dental San Marcos | `consultorio@openplace.com` | `OpenPlace123` |
+| Taller Ortega Express | `taller@openplace.com` | `OpenPlace123` |
+
+### Cuentas de cliente
+
+La app tambien puede probarse con cuentas cliente ya registradas en Supabase. Si necesitas documentarlas formalmente, conviene validarlas antes desde la app para asegurarte de que la contrasena usada en demo siga siendo la correcta.
+
+## Estructura funcional
+
+### Cliente
+
+- Inicio
+- Buscar
+- Detalle de negocio
+- Citas
+- Perfil
+- Login y registro por sheet
+
+### Negocio
+
+- Inicio
+- Citas
+- Servicios
+- Horarios
+- Perfil
+
+## Backend
+
+Supabase se usa para:
+
+- autenticacion
+- perfiles
+- categorias
+- negocios
+- servicios
+- horarios
+- citas
+- almacenamiento de imagenes
+
+La configuracion principal del cliente esta en:
+
+- `/Users/raulcn/IOS/openplace/openplace/Core/Supabase/SupabaseManager.swift`
 
 ## Stack tecnico
 
@@ -40,47 +117,21 @@ Dependencia principal:
 
 ## Requisitos
 
-- macOS con Xcode compatible con iOS 18.2
-- Xcode con soporte para Swift Package Manager
-- Acceso a internet para resolver dependencias y conectar con Supabase
+- macOS con Xcode compatible con el proyecto
+- acceso a internet para dependencias y Supabase
+- simulador o dispositivo iOS compatible
 
-## Instalacion y ejecucion
+## Ejecucion
 
-1. Clona este repositorio.
-2. Abre `openplace.xcodeproj` en Xcode.
-3. Espera a que Swift Package Manager descargue las dependencias.
-4. Selecciona un simulador o dispositivo compatible con iOS 18.2 o superior.
-5. Ejecuta el proyecto con `Run`.
+1. Abre `openplace.xcodeproj` en Xcode.
+2. Espera a que Swift Package Manager resuelva dependencias.
+3. Selecciona un simulador o dispositivo.
+4. Ejecuta la app con `Run`.
 
-## Configuracion de backend
+## Notas de mantenimiento
 
-La aplicacion utiliza Supabase como backend para:
-
-- autenticacion
-- perfiles de usuario
-- negocios
-- servicios
-- horarios
-- citas
-- almacenamiento de avatar
-
-Actualmente la configuracion del cliente Supabase se encuentra en `openplace/Core/Supabase/SupabaseManager.swift`. Para un entorno mas profesional de distribucion o colaboracion, conviene mover los valores de configuracion a un archivo de entorno o mecanismo de configuracion fuera del codigo fuente.
-
-## Flujo funcional
-
-### Experiencia del cliente
-
-- Explora negocios y categorias desde la pantalla de inicio.
-- Busca negocios por texto.
-- Consulta informacion detallada del negocio.
-- Accede a citas y perfil al iniciar sesion.
-
-### Experiencia del negocio
-
-- Visualiza un panel resumido del negocio.
-- Consulta y administra citas.
-- Gestiona servicios y horarios.
-- Edita informacion del negocio y perfil asociado.
+- Si agregas nuevos negocios en Supabase y no tienen imagen, la app mostrara un placeholder visual.
+- Los negocios nuevos ya pueden tener login real si se les crea usuario en Supabase Auth, se actualiza `profiles.role = business_owner` y se vincula `businesses.owner_id`.
 
 ## Autores
 

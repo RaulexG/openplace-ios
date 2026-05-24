@@ -1,12 +1,13 @@
 import Foundation
 import Supabase
+import UIKit
 
 enum OpenPlaceError: LocalizedError {
     case horarioOcupado
     case datosInvalidos
     case horarioDuplicado
     case horarioInvalido
-    case subidaImagen
+    case subidaImagen(String?)
 
     var errorDescription: String? {
         switch self {
@@ -18,7 +19,14 @@ enum OpenPlaceError: LocalizedError {
             return "Ya existe un horario para ese dia."
         case .horarioInvalido:
             return "La hora de cierre debe ser posterior a la de apertura."
-        case .subidaImagen:
+        case let .subidaImagen(detalle):
+            let mensaje = detalle?.lowercased() ?? ""
+            if mensaje.contains("row-level security")
+                || mensaje.contains("unauthorized")
+                || mensaje.contains("permission")
+                || mensaje.contains("forbidden") {
+                return "No se pudo subir la imagen por ahora."
+            }
             return "No se pudo actualizar la imagen."
         }
     }
@@ -60,7 +68,12 @@ final class SupabaseManager {
     private init() {
         client = SupabaseClient(
             supabaseURL: URL(string: "https://hnbptpxkqpojeyvwqmiz.supabase.co")!,
-            supabaseKey: "sb_publishable_Pkc0q3ZU7tQoDLy4w6rkhQ_1_uKrkT4"
+            supabaseKey: "sb_publishable_Pkc0q3ZU7tQoDLy4w6rkhQ_1_uKrkT4",
+            options: SupabaseClientOptions(
+                auth: SupabaseClientOptions.AuthOptions(
+                    emitLocalSessionAsInitialSession: true
+                )
+            )
         )
     }
 
@@ -96,7 +109,7 @@ final class SupabaseManager {
         return filas.map { negocio in
             BusinessModel(
                 id: negocio.id,
-                ownerId: negocio.ownerId,
+                ownerId: negocio.ownerId ?? "",
                 categoryId: negocio.categoryId,
                 name: negocio.name,
                 categoryName: categoriasPorId[negocio.categoryId] ?? "Servicio",
@@ -105,7 +118,7 @@ final class SupabaseManager {
                 description: negocio.description ?? "Sin descripcion por ahora.",
                 phone: negocio.phone ?? "Telefono no disponible",
                 imageURL: negocio.imageURL,
-                imageName: "Donmorell",
+                imageName: "",
                 rating: 4.8,
                 isActive: negocio.isActive
             )
@@ -130,7 +143,7 @@ final class SupabaseManager {
 
         return BusinessModel(
             id: negocio.id,
-            ownerId: negocio.ownerId,
+            ownerId: negocio.ownerId ?? "",
             categoryId: negocio.categoryId,
             name: negocio.name,
             categoryName: categoriasPorId[negocio.categoryId] ?? "Servicio",
@@ -139,7 +152,7 @@ final class SupabaseManager {
             description: negocio.description ?? "Sin descripcion por ahora.",
             phone: negocio.phone ?? "Telefono no disponible",
             imageURL: negocio.imageURL,
-            imageName: "Donmorell",
+            imageName: "",
             rating: 4.8,
             isActive: negocio.isActive
         )
@@ -332,11 +345,15 @@ final class SupabaseManager {
             avatarURL: avatarURL
         )
 
-        try await client
-            .from("profiles")
-            .update(actualizacion)
-            .eq("id", value: usuarioId)
-            .execute()
+        do {
+            try await client
+                .from("profiles")
+                .update(actualizacion)
+                .eq("id", value: usuarioId)
+                .execute()
+        } catch {
+            throw traducirError(error)
+        }
     }
 
     func actualizarNegocio(_ negocio: BusinessModel) async throws {
@@ -428,13 +445,15 @@ final class SupabaseManager {
 
     func subirAvatar(usuarioId: String, data: Data) async throws -> String {
         let ruta = "\(usuarioId)/avatar.jpg"
+        let dataFinal = UIImage(data: data)?.jpegData(compressionQuality: 0.85) ?? data
+        let version = Int(Date().timeIntervalSince1970)
 
         do {
             try await client.storage
                 .from("avatares")
                 .upload(
-                    path: ruta,
-                    file: data,
+                    ruta,
+                    data: dataFinal,
                     options: FileOptions(
                         cacheControl: "3600",
                         contentType: "image/jpeg",
@@ -442,21 +461,23 @@ final class SupabaseManager {
                     )
                 )
         } catch {
-            throw OpenPlaceError.subidaImagen
+            throw OpenPlaceError.subidaImagen(error.localizedDescription)
         }
 
-        return "https://hnbptpxkqpojeyvwqmiz.supabase.co/storage/v1/object/public/avatares/\(ruta)"
+        return "https://hnbptpxkqpojeyvwqmiz.supabase.co/storage/v1/object/public/avatares/\(ruta)?v=\(version)"
     }
 
     func subirImagenNegocio(negocioId: String, data: Data) async throws -> String {
         let ruta = "\(negocioId)/principal.jpg"
+        let dataFinal = UIImage(data: data)?.jpegData(compressionQuality: 0.85) ?? data
+        let version = Int(Date().timeIntervalSince1970)
 
         do {
             try await client.storage
                 .from("negocios")
                 .upload(
-                    path: ruta,
-                    file: data,
+                    ruta,
+                    data: dataFinal,
                     options: FileOptions(
                         cacheControl: "3600",
                         contentType: "image/jpeg",
@@ -464,10 +485,10 @@ final class SupabaseManager {
                     )
                 )
         } catch {
-            throw OpenPlaceError.subidaImagen
+            throw OpenPlaceError.subidaImagen(error.localizedDescription)
         }
 
-        return "https://hnbptpxkqpojeyvwqmiz.supabase.co/storage/v1/object/public/negocios/\(ruta)"
+        return "https://hnbptpxkqpojeyvwqmiz.supabase.co/storage/v1/object/public/negocios/\(ruta)?v=\(version)"
     }
 
     func iconoParaCategoria(_ nombre: String) -> String {
@@ -572,7 +593,7 @@ private struct CategoriaFila: Decodable {
 
 private struct NegocioFila: Decodable {
     let id: String
-    let ownerId: String
+    let ownerId: String?
     let categoryId: String
     let name: String
     let description: String?
@@ -808,7 +829,7 @@ private struct NombreFila: Decodable {
     let name: String?
 }
 
-private extension String {
+extension String {
     var nilIfEmpty: String? {
         trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self
     }

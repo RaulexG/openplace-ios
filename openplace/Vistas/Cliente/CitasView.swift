@@ -6,14 +6,23 @@ struct CitasView: View {
     @State private var citas: [AppointmentModel] = []
     @State private var estaCargando = false
     @State private var mensajeError: String?
-    @State private var alertaActiva: AlertaCitas?
+    @State private var citaPorCancelar: AppointmentModel?
+    @State private var mostrarHistorialCompleto = false
 
     private var citasProximas: [AppointmentModel] {
-        citas.filter { !$0.estadoVisual.esHistorial }
+        citas
+            .filter { !$0.estadoVisual.esHistorial }
+            .sorted { $0.appointmentDate < $1.appointmentDate }
     }
 
     private var citasHistorial: [AppointmentModel] {
-        citas.filter { $0.estadoVisual.esHistorial }
+        citas
+            .filter { $0.estadoVisual.esHistorial }
+            .sorted { $0.appointmentDate > $1.appointmentDate }
+    }
+
+    private var historialVisible: [AppointmentModel] {
+        mostrarHistorialCompleto ? citasHistorial : Array(citasHistorial.prefix(3))
     }
 
     var body: some View {
@@ -40,7 +49,7 @@ struct CitasView: View {
                                 }
 
                                 if !citasHistorial.isEmpty {
-                                    seccionCitas(titulo: "Historial", citas: citasHistorial)
+                                    seccionHistorial
                                 }
                             }
 
@@ -62,27 +71,15 @@ struct CitasView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .alert("OpenPlace", isPresented: Binding(
-            get: { alertaActiva != nil },
-            set: { if !$0 { alertaActiva = nil } }
-        ), presenting: alertaActiva) { alerta in
-            switch alerta {
-            case .confirmarCancelacion:
-                Button("Volver", role: .cancel) {
-                    alertaActiva = nil
+        .sheet(item: $citaPorCancelar) { cita in
+            ConfirmarCancelacionCitaSheet(
+                cita: cita,
+                onConfirmar: { cita in
+                    await cancelarCita(cita)
                 }
-                Button("Cancelar cita", role: .destructive) {
-                    Task {
-                        await cancelarCitaSeleccionada()
-                    }
-                }
-            case .mensaje:
-                Button("Aceptar", role: .cancel) {
-                    alertaActiva = nil
-                }
-            }
-        } message: { alerta in
-            Text(alerta.mensaje)
+            )
+            .presentationDetents([.height(360)])
+            .presentationDragIndicator(.visible)
         }
         .task {
             await cargarCitas()
@@ -157,8 +154,40 @@ struct CitasView: View {
                         cita: cita,
                         estaCargando: estaCargando,
                         onCancelar: {
-                            alertaActiva = .confirmarCancelacion(cita)
+                            citaPorCancelar = cita
                         }
+                    )
+                }
+            }
+        }
+    }
+
+    private var seccionHistorial: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Historial")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(AppTheme.textPrimary)
+
+                Spacer()
+
+                if citasHistorial.count > 3 {
+                    Button(mostrarHistorialCompleto ? "Ver menos" : "Ver mas") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            mostrarHistorialCompleto.toggle()
+                        }
+                    }
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.primary)
+                }
+            }
+
+            LazyVStack(spacing: 14) {
+                ForEach(historialVisible) { cita in
+                    TarjetaCitaCliente(
+                        cita: cita,
+                        estaCargando: estaCargando,
+                        onCancelar: {}
                     )
                 }
             }
@@ -189,9 +218,7 @@ struct CitasView: View {
     }
 
     @MainActor
-    private func cancelarCitaSeleccionada() async {
-        guard case let .confirmarCancelacion(cita) = alertaActiva else { return }
-
+    private func cancelarCita(_ cita: AppointmentModel) async -> ResultadoCancelacion {
         estaCargando = true
 
         do {
@@ -223,48 +250,22 @@ struct CitasView: View {
                     }
                 }
 
-                Task {
-                    await cargarCitas(mostrarCarga: false)
-                }
-            } else {
-                mensajeError = "Esa cita ya no se puede cancelar."
-                alertaActiva = .mensaje(mensajeError ?? "No se pudo completar la accion.")
                 estaCargando = false
-                return
+                return .exito("La cita fue cancelada.")
+            } else {
+                estaCargando = false
+                return .error("Esa cita ya no se puede cancelar.")
             }
         } catch {
-            mensajeError = (error as? LocalizedError)?.errorDescription ?? "No se pudo cancelar la cita."
-            alertaActiva = .mensaje(mensajeError ?? "No se pudo completar la accion.")
             estaCargando = false
-            return
+            return .error((error as? LocalizedError)?.errorDescription ?? "No se pudo cancelar la cita.")
         }
-
-        estaCargando = false
-        alertaActiva = nil
     }
 }
 
-private enum AlertaCitas: Identifiable {
-    case confirmarCancelacion(AppointmentModel)
-    case mensaje(String)
-
-    var id: String {
-        switch self {
-        case let .confirmarCancelacion(cita):
-            return "cancelar-\(cita.id)"
-        case let .mensaje(texto):
-            return "mensaje-\(texto)"
-        }
-    }
-
-    var mensaje: String {
-        switch self {
-        case .confirmarCancelacion:
-            return "Se liberara el horario de esta cita."
-        case let .mensaje(texto):
-            return texto
-        }
-    }
+private enum ResultadoCancelacion {
+    case exito(String)
+    case error(String)
 }
 
 private struct TarjetaCitaCliente: View {
@@ -324,6 +325,118 @@ private struct TarjetaCitaCliente: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: Color.black.opacity(0.04), radius: 10, y: 6)
+    }
+}
+
+private struct ConfirmarCancelacionCitaSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let cita: AppointmentModel
+    let onConfirmar: (AppointmentModel) async -> ResultadoCancelacion
+
+    @State private var estaGuardando = false
+    @State private var mostrarAlerta = false
+    @State private var mensajeAlerta = ""
+    @State private var fueExito = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Button("Volver") {
+                    dismiss()
+                }
+                .font(.system(size: 17, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textSecondary)
+
+                Spacer()
+
+                Text("Cancelar cita")
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.textPrimary)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(cita.businessName)
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .lineLimit(2)
+
+                Text(cita.serviceName)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                filaResumen(icono: "calendar", texto: cita.dateText)
+                filaResumen(icono: "clock", texto: cita.timeText)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.cardBackground)
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(AppTheme.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            Text("Se liberara el horario de esta cita.")
+                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textSecondary)
+
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(AppTheme.background)
+        .safeAreaInset(edge: .bottom) {
+            Button("Cancelar cita") {
+                Task {
+                    await ejecutarCancelacion()
+                }
+            }
+            .font(.system(size: 17, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(AppTheme.danger.opacity(estaGuardando ? 0.65 : 1))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .disabled(estaGuardando)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .background(AppTheme.background)
+        }
+        .alert("OpenPlace", isPresented: $mostrarAlerta) {
+            Button("Aceptar") {
+                if fueExito {
+                    dismiss()
+                }
+            }
+        } message: {
+            Text(mensajeAlerta)
+        }
+    }
+
+    private func filaResumen(icono: String, texto: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icono)
+                .foregroundStyle(AppTheme.primary)
+            Text(texto)
+                .font(.system(size: 16, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+        }
+    }
+
+    private func ejecutarCancelacion() async {
+        estaGuardando = true
+        switch await onConfirmar(cita) {
+        case let .exito(mensaje):
+            fueExito = true
+            mensajeAlerta = mensaje
+        case let .error(mensaje):
+            fueExito = false
+            mensajeAlerta = mensaje
+        }
+        estaGuardando = false
+        mostrarAlerta = true
     }
 }
 

@@ -18,7 +18,9 @@ final class SessionViewModel: ObservableObject {
 
     private let supabase = SupabaseManager.shared.client
 
-    init() {
+    init(cargarSesionInicial: Bool = true) {
+        guard cargarSesionInicial else { return }
+
         Task {
             await obtenerSesionActual()
         }
@@ -183,14 +185,19 @@ final class SessionViewModel: ObservableObject {
         }
 
         do {
-            let avatarURL: String?
+            var avatarURL: String? = perfilActual?.avatarURL
             if let imageData {
-                avatarURL = try await SupabaseManager.shared.subirAvatar(
+                LocalImageStore.shared.guardarAvatar(
                     usuarioId: usuarioActual.id.uuidString,
                     data: imageData
                 )
-            } else {
-                avatarURL = perfilActual?.avatarURL
+
+                do {
+                    avatarURL = try await SupabaseManager.shared.subirAvatar(
+                        usuarioId: usuarioActual.id.uuidString,
+                        data: imageData
+                    )
+                } catch {}
             }
 
             try await SupabaseManager.shared.actualizarPerfil(
@@ -200,9 +207,28 @@ final class SessionViewModel: ObservableObject {
                 avatarURL: avatarURL
             )
 
-            return await cargarPerfilActual(conReintentos: 1)
+            let perfilRecargado = await cargarPerfilActual(conReintentos: 1)
+
+            if !perfilRecargado {
+                let nombreLimpio = nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+                let telefonoLimpio = telefono.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                let perfilPrevio = perfilActual
+
+                perfilActual = Profile(
+                    id: usuarioActual.id.uuidString,
+                    fullName: nombreLimpio.isEmpty ? (perfilPrevio?.fullName ?? nombreSeguro(desde: usuarioActual)) : nombreLimpio,
+                    email: usuarioActual.email ?? perfilPrevio?.email ?? "",
+                    phone: telefonoLimpio,
+                    avatarURL: avatarURL ?? perfilPrevio?.avatarURL,
+                    role: perfilPrevio?.role ?? rolActual ?? .customer,
+                    createdAt: perfilPrevio?.createdAt ?? .now,
+                    updatedAt: Date()
+                )
+            }
+
+            return true
         } catch {
-            mensajeError = "No se pudo guardar tu perfil"
+            mensajeError = (error as? LocalizedError)?.errorDescription ?? "No se pudo guardar tu perfil"
             return false
         }
     }
