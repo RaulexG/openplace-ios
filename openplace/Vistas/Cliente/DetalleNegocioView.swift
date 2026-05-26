@@ -511,10 +511,20 @@ private struct ConfirmarCitaRapidaSheet: View {
 
         do {
             let fechaConfirmada = combinar(fecha: fecha, hora: hora)
-            try await SupabaseManager.shared.crearCita(
+            let citaId = try await SupabaseManager.shared.crearCita(
                 customerId: usuarioId,
                 businessId: negocio.id,
                 serviceId: servicio.id,
+                fecha: fechaConfirmada
+            )
+            await InAppNotificationStore.shared.registrarEstadoInicial(
+                citaId: citaId,
+                estado: .pending
+            )
+            await LocalNotificationManager.shared.programarRecordatorios(
+                citaId: citaId,
+                titulo: negocio.name,
+                subtitulo: servicio.name,
                 fecha: fechaConfirmada
             )
             mensajeAlerta = "Cita pendiente."

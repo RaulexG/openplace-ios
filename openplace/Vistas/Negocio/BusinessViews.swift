@@ -61,18 +61,42 @@ struct BusinessTabView: View {
 
 struct BusinessHomeView: View {
     @EnvironmentObject private var sesion: SessionViewModel
+    @ObservedObject private var notificationStore = BusinessNotificationStore.shared
 
     @State private var negocio: BusinessModel?
     @State private var servicios: [BusinessService] = []
     @State private var horarios: [BusinessHour] = []
+    @State private var mostrarNotificaciones = false
+
+    private var horariosResumenHoy: [String] {
+        let diaActual = diaDeNegocio(from: Date())
+
+        guard
+            let horarioHoy = horarios.first(where: { $0.dayOfWeek == diaActual && $0.isAvailable })
+        else {
+            return []
+        }
+
+        let duracionBase = servicios
+            .filter(\.isActive)
+            .map(\.durationMinutes)
+            .min() ?? 60
+
+        return generarHorasPreview(
+            apertura: horarioHoy.openTime,
+            cierre: horarioHoy.closeTime,
+            duracion: duracionBase,
+            fecha: Date()
+        )
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 22) {
-                SectionHeader(title: "Panel del negocio", subtitle: "Resumen rapido de tu informacion principal")
+                encabezadoPanel
 
                 if let negocio {
-                    BusinessCard(business: negocio, slots: Array(horarios.filter(\.isAvailable).map(\.openTime).prefix(3)))
+                    BusinessCard(business: negocio, slots: horariosResumenHoy)
 
                     HStack(spacing: 14) {
                         dashboardMetric(title: "Servicios activos", value: "\(servicios.filter(\.isActive).count)")
@@ -101,6 +125,11 @@ struct BusinessHomeView: View {
         .task {
             await cargarDatos()
         }
+        .sheet(isPresented: $mostrarNotificaciones) {
+            BandejaNotificacionesNegocioView()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private func dashboardMetric(title: String, value: String) -> some View {
@@ -126,17 +155,402 @@ struct BusinessHomeView: View {
             if let negocio {
                 async let serviciosTask = SupabaseManager.shared.obtenerServicios(negocioId: negocio.id)
                 async let horariosTask = SupabaseManager.shared.obtenerHorarios(negocioId: negocio.id)
+                async let citasTask = SupabaseManager.shared.obtenerCitasNegocio(negocioId: negocio.id)
                 servicios = try await serviciosTask
                 horarios = try await horariosTask
+                let citas = try await citasTask
+                await notificationStore.sincronizarCambios(citas: citas, nombreNegocio: negocio.name)
+                await LocalNotificationManager.shared.sincronizarRecordatoriosNegocio(citas: citas, negocio: negocio.name)
             }
         } catch {
             negocio = nil
         }
     }
+
+    private var encabezadoPanel: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Panel del negocio")
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundStyle(AppTheme.textPrimary)
+
+                Text("Resumen rapido de tu informacion principal")
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                mostrarNotificaciones = true
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Circle()
+                        .fill(AppTheme.cardBackground)
+                        .frame(width: 56, height: 56)
+                        .shadow(color: Color.black.opacity(0.05), radius: 14, y: 8)
+                        .overlay {
+                            Image(systemName: "bell")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(AppTheme.textPrimary)
+                        }
+
+                    if notificationStore.unreadCount > 0 {
+                        Text("\(min(notificationStore.unreadCount, 9))")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 22, minHeight: 22)
+                            .background(AppTheme.danger)
+                            .clipShape(Circle())
+                            .overlay(
+                                Circle()
+                                    .stroke(AppTheme.cardBackground, lineWidth: 2)
+                            )
+                            .offset(x: 4, y: -2)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Notificaciones del negocio")
+        }
+    }
+
+    private func generarHorasPreview(apertura: String, cierre: String, duracion: Int, fecha: Date) -> [String] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "hh:mm a"
+
+        guard
+            let inicio = formatter.date(from: apertura),
+            let fin = formatter.date(from: cierre)
+        else {
+            return []
+        }
+
+        let calendario = Calendar.current
+        var resultado: [String] = []
+        var actual = inicio
+
+        while actual < fin {
+            let finalServicio = calendario.date(byAdding: .minute, value: duracion, to: actual) ?? actual
+            if finalServicio <= fin {
+                let textoHora = formatter.string(from: actual)
+                if horarioDisponibleEnTiempoReal(textoHora, en: fecha) {
+                    resultado.append(textoHora)
+                }
+            }
+            actual = calendario.date(byAdding: .minute, value: 30, to: actual) ?? fin
+        }
+
+        return Array(resultado.prefix(4))
+    }
+
+    private func diaDeNegocio(from fecha: Date) -> Int {
+        let weekday = Calendar.current.component(.weekday, from: fecha)
+        return (weekday + 6) % 7
+    }
+
+    private func horarioDisponibleEnTiempoReal(_ hora: String, en fecha: Date) -> Bool {
+        combinar(fecha: fecha, hora: hora) > Date().addingTimeInterval(300)
+    }
+
+    private func combinar(fecha: Date, hora: String) -> Date {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "hh:mm a"
+
+        let calendario = Calendar.current
+        let fechaHora = formatter.date(from: hora) ?? fecha
+        let componentes = calendario.dateComponents([.hour, .minute], from: fechaHora)
+
+        return calendario.date(
+            bySettingHour: componentes.hour ?? 9,
+            minute: componentes.minute ?? 0,
+            second: 0,
+            of: fecha
+        ) ?? fecha
+    }
+}
+
+struct BandejaNotificacionesNegocioView: View {
+    @ObservedObject private var notificationStore = BusinessNotificationStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var filtroSeleccionado: FiltroNotificaciones = .todas
+
+    private var itemsFiltrados: [InAppNotificationItem] {
+        switch filtroSeleccionado {
+        case .todas:
+            return notificationStore.items
+        case .noLeidas:
+            return notificationStore.items.filter { !$0.isRead }
+        }
+    }
+
+    private var itemsDeHoy: [InAppNotificationItem] {
+        itemsFiltrados.filter { Calendar.current.isDateInToday($0.createdAt) }
+    }
+
+    private var itemsDeAyer: [InAppNotificationItem] {
+        itemsFiltrados.filter { Calendar.current.isDateInYesterday($0.createdAt) }
+    }
+
+    private var itemsAnteriores: [InAppNotificationItem] {
+        itemsFiltrados.filter {
+            !Calendar.current.isDateInToday($0.createdAt)
+            && !Calendar.current.isDateInYesterday($0.createdAt)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(AppTheme.textSecondary.opacity(0.25))
+                .frame(width: 54, height: 6)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+
+            encabezado
+
+            if itemsFiltrados.isEmpty {
+                estadoVacio
+            } else {
+                VStack(spacing: 0) {
+                    filtroTabs
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 10)
+
+                    List {
+                        if !itemsDeHoy.isEmpty {
+                            Section {
+                                ForEach(itemsDeHoy) { item in
+                                    fila(item)
+                                }
+                            } header: {
+                                encabezadoSeccion("Hoy")
+                            }
+                        }
+
+                        if !itemsDeAyer.isEmpty {
+                            Section {
+                                ForEach(itemsDeAyer) { item in
+                                    fila(item)
+                                }
+                            } header: {
+                                encabezadoSeccion("Ayer")
+                            }
+                        }
+
+                        if !itemsAnteriores.isEmpty {
+                            Section {
+                                ForEach(itemsAnteriores) { item in
+                                    fila(item)
+                                }
+                            } header: {
+                                encabezadoSeccion("Anteriores")
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                    .background(AppTheme.background)
+                }
+            }
+        }
+        .background(AppTheme.background)
+        .onAppear {
+            notificationStore.marcarTodasComoLeidas()
+        }
+    }
+
+    private var encabezado: some View {
+        HStack(spacing: 12) {
+            Button("Cerrar") {
+                dismiss()
+            }
+            .font(.system(size: 15, weight: .medium, design: .rounded))
+            .foregroundStyle(AppTheme.textSecondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(AppTheme.cardBackground)
+            .clipShape(Capsule())
+
+            Spacer()
+
+            Text("Notificaciones")
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                if !notificationStore.items.isEmpty {
+                    Button("Leidas") {
+                        notificationStore.marcarTodasComoLeidas()
+                    }
+                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(AppTheme.primarySoft.opacity(0.75))
+                    .clipShape(Capsule())
+
+                    Button {
+                        Task {
+                            await notificationStore.eliminarTodas()
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(AppTheme.danger)
+                    }
+                } else {
+                    Color.clear
+                        .frame(width: 28, height: 28)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 18)
+    }
+
+    private var filtroTabs: some View {
+        HStack(spacing: 0) {
+            ForEach(FiltroNotificaciones.allCases) { filtro in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        filtroSeleccionado = filtro
+                    }
+                } label: {
+                    Text(filtro.title)
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(filtroSeleccionado == filtro ? AppTheme.textPrimary : AppTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(
+                            Group {
+                                if filtroSeleccionado == filtro {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(AppTheme.cardBackground)
+                                        .shadow(color: Color.black.opacity(0.05), radius: 8, y: 4)
+                                }
+                            }
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(AppTheme.border.opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func encabezadoSeccion(_ titulo: String) -> some View {
+        Text(titulo)
+            .font(.system(size: 22, weight: .bold, design: .rounded))
+            .foregroundStyle(AppTheme.textPrimary)
+            .textCase(nil)
+    }
+
+    private func fila(_ item: InAppNotificationItem) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Circle()
+                .fill(item.isRead ? Color.clear : AppTheme.primary)
+                .frame(width: 10, height: 10)
+                .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(item.title)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+
+                    Spacer(minLength: 8)
+
+                    Text(formatoHora(item.createdAt))
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary.opacity(0.82))
+                }
+
+                Text(item.message)
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .listRowBackground(AppTheme.cardBackground)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                notificationStore.eliminarNotificacion(id: item.id)
+            } label: {
+                Label("Eliminar", systemImage: "trash")
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            notificationStore.marcarComoLeida(id: item.id)
+        }
+    }
+
+    private var estadoVacio: some View {
+        VStack(spacing: 16) {
+            filtroTabs
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+
+            Spacer(minLength: 12)
+
+            ZStack {
+                Circle()
+                    .fill(AppTheme.primarySoft)
+                    .frame(width: 92, height: 92)
+
+                Image(systemName: "bell.slash")
+                    .font(.system(size: 34, weight: .regular))
+                    .foregroundStyle(AppTheme.primary)
+            }
+
+            Text("Aun no tienes notificaciones.")
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+
+            Text("Aqui veras nuevas reservaciones, cancelaciones y recordatorios de tu agenda.")
+                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 32)
+    }
+
+    private func formatoHora(_ fecha: Date) -> String {
+        if Calendar.current.isDateInToday(fecha) {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "es_MX")
+            formatter.dateFormat = "HH:mm"
+            return formatter.string(from: fecha)
+        }
+
+        if Calendar.current.isDateInYesterday(fecha) {
+            return "Ayer"
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_MX")
+        formatter.dateFormat = "d MMM"
+        return formatter.string(from: fecha)
+    }
 }
 
 struct BusinessAppointmentsView: View {
     @EnvironmentObject private var sesion: SessionViewModel
+    @ObservedObject private var notificationStore = BusinessNotificationStore.shared
 
     @State private var negocio: BusinessModel?
     @State private var citas: [AppointmentModel] = []
@@ -362,6 +776,8 @@ struct BusinessAppointmentsView: View {
             negocio = try await SupabaseManager.shared.obtenerNegocioDelPropietario(propietarioId: ownerId)
             if let negocio {
                 citas = try await SupabaseManager.shared.obtenerCitasNegocio(negocioId: negocio.id)
+                await notificationStore.sincronizarCambios(citas: citas, nombreNegocio: negocio.name)
+                await LocalNotificationManager.shared.sincronizarRecordatoriosNegocio(citas: citas, negocio: negocio.name)
             } else {
                 citas = []
             }
@@ -376,6 +792,10 @@ struct BusinessAppointmentsView: View {
         estaCargando = true
         do {
             try await SupabaseManager.shared.actualizarEstadoCita(citaId: citaId, estado: estado)
+            notificationStore.registrarEstado(citaId: citaId, estado: estado)
+            if estado == .cancelled {
+                LocalNotificationManager.shared.eliminarRecordatoriosNegocio(citaId: citaId)
+            }
             mensajeAlerta = estado == .confirmed ? "La cita fue aceptada." : "La cita fue cancelada."
             await cargarCitas()
         } catch {

@@ -16,6 +16,9 @@ struct openplaceApp: App {
             ContentView()
                 .environmentObject(sessionViewModel)
                 .preferredColorScheme(.light)
+                .task {
+                    LocalNotificationManager.shared.solicitarPermisosSiHaceFalta()
+                }
         }
     }
 }

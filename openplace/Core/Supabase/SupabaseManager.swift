@@ -339,7 +339,7 @@ final class SupabaseManager {
         })
     }
 
-    func crearCita(customerId: String, businessId: String, serviceId: String, fecha: Date) async throws {
+    func crearCita(customerId: String, businessId: String, serviceId: String, fecha: Date) async throws -> String {
         guard fecha > Date() else {
             throw OpenPlaceError.datosInvalidos
         }
@@ -368,10 +368,15 @@ final class SupabaseManager {
         )
 
         do {
-            try await client
+            let citaCreada: CitaCreadaFila = try await client
                 .from("appointments")
                 .insert(cita)
+                .select("id")
+                .single()
                 .execute()
+                .value
+
+            return citaCreada.id
         } catch {
             throw traducirError(error)
         }
@@ -774,6 +779,10 @@ private struct CitaOcupadaConServicioFila: Decodable {
         case appointmentTime = "appointment_time"
         case serviceId = "service_id"
     }
+}
+
+private struct CitaCreadaFila: Decodable {
+    let id: String
 }
 
 private struct NuevaCita: Encodable {

@@ -268,10 +268,20 @@ struct AgendarCitaView: View {
 
         do {
             let fecha = combinar(fecha: fechaSeleccionada, hora: horaSeleccionada)
-            try await SupabaseManager.shared.crearCita(
+            let citaId = try await SupabaseManager.shared.crearCita(
                 customerId: usuarioId,
                 businessId: negocio.id,
                 serviceId: servicioSeleccionadoId,
+                fecha: fecha
+            )
+            await InAppNotificationStore.shared.registrarEstadoInicial(
+                citaId: citaId,
+                estado: .pending
+            )
+            await LocalNotificationManager.shared.programarRecordatorios(
+                citaId: citaId,
+                titulo: negocio.name,
+                subtitulo: servicioSeleccionado?.name ?? "tu servicio",
                 fecha: fecha
             )
 

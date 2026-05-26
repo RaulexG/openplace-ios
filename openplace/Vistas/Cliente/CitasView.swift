@@ -208,6 +208,8 @@ struct CitasView: View {
 
         do {
             citas = try await SupabaseManager.shared.obtenerCitasCliente(clienteId: usuarioId)
+            await LocalNotificationManager.shared.sincronizarRecordatorios(citas: citas)
+            await InAppNotificationStore.shared.sincronizarCambiosDeEstado(citas: citas)
         } catch {
             if citas.isEmpty {
                 mensajeError = "No se pudieron cargar tus citas."
@@ -250,6 +252,7 @@ struct CitasView: View {
                     }
                 }
 
+                LocalNotificationManager.shared.eliminarRecordatorios(citaId: cita.id)
                 estaCargando = false
                 return .exito("La cita fue cancelada.")
             } else {

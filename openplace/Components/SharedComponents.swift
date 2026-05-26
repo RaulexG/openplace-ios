@@ -307,14 +307,24 @@ struct BusinessCard: View {
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(AppTheme.primary)
 
-                HStack(spacing: 8) {
-                    ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
-                        Text(slot)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(AppTheme.primarySoft)
-                            .clipShape(Capsule())
+                if !slots.isEmpty {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.flexible(), spacing: 8, alignment: .leading),
+                            count: min(slots.count, 4)
+                        ),
+                        alignment: .leading,
+                        spacing: 8
+                    ) {
+                        ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
+                            Text(slot)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 8)
+                                .background(AppTheme.primarySoft)
+                                .clipShape(Capsule())
+                        }
                     }
                 }
             }
