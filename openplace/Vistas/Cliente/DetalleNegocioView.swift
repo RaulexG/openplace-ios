@@ -306,12 +306,14 @@ struct DetalleNegocioView: View {
         let generadas = generarHoras(apertura: horario.openTime, cierre: horario.closeTime, duracion: duracion)
 
         do {
-            let ocupadas = try await SupabaseManager.shared.obtenerHorasOcupadas(
+            let bloqueadas = try await SupabaseManager.shared.obtenerHorasBloqueadas(
                 negocioId: negocio.id,
-                fecha: fechaSeleccionada
+                fecha: fechaSeleccionada,
+                duracionMinutos: duracion,
+                candidatas: generadas
             )
             horasDisponibles = generadas
-                .filter { !ocupadas.contains($0) }
+                .filter { !bloqueadas.contains($0) }
                 .filter { horarioDisponibleEnTiempoReal($0, en: fechaSeleccionada) }
         } catch {
             horasDisponibles = generadas.filter { horarioDisponibleEnTiempoReal($0, en: fechaSeleccionada) }
@@ -349,7 +351,7 @@ struct DetalleNegocioView: View {
 
     private func diaDeNegocio(from fecha: Date) -> Int {
         let weekday = Calendar.current.component(.weekday, from: fecha)
-        return (weekday + 5) % 7
+        return (weekday + 6) % 7
     }
 
     private func horarioDisponibleEnTiempoReal(_ hora: String, en fecha: Date) -> Bool {
@@ -398,6 +400,16 @@ struct DetalleNegocioView: View {
 
         if !horario.isAvailable {
             return "Ese dia el negocio no esta atendiendo."
+        }
+
+        if esMismaFecha(fechaSeleccionada, Date()) {
+            let duracion = servicioSeleccionado?.durationMinutes ?? 30
+            let generadas = generarHoras(apertura: horario.openTime, cierre: horario.closeTime, duracion: duracion)
+                .filter { horarioDisponibleEnTiempoReal($0, en: fechaSeleccionada) }
+
+            if generadas.isEmpty {
+                return "El negocio ya no tiene horarios disponibles para hoy."
+            }
         }
 
         return "No hay horarios disponibles para esa fecha."

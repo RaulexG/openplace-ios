@@ -756,7 +756,11 @@ struct PerfilNegocioView: View {
                         telefonoOriginal = telefono
                         estaEditando = false
                     }
-                    mensajeAlerta = guardado ? "Perfil actualizado" : (sesion.mensajeError ?? "No se pudo guardar tu perfil")
+                    if guardado {
+                        mensajeAlerta = sesion.mensajeAviso ?? "Perfil actualizado"
+                    } else {
+                        mensajeAlerta = sesion.mensajeError ?? "No se pudo guardar tu perfil"
+                    }
                     mostrarAlerta = true
                 }
             }
@@ -959,7 +963,8 @@ struct EditarNegocioView: View {
                     data: imagenSeleccionada
                 )
             } catch {
-                mensajeAviso = "Se guardara la informacion, pero la imagen no pudo actualizarse."
+                let detalle = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                mensajeAviso = "Se guardara la informacion, pero la imagen no pudo actualizarse. \(detalle)"
             }
         }
 

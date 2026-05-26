@@ -85,7 +85,7 @@ struct InicioView: View {
                         .font(.system(size: 14, weight: .medium, design: .rounded))
                         .foregroundStyle(AppTheme.textSecondary)
                 } else {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: 16) {
                         ForEach(negociosFiltrados) { negocio in
                             NavigationLink {
                                 DetalleNegocioView(negocio: negocio, esInvitado: esInvitado)

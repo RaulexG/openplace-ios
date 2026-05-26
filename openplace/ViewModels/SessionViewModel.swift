@@ -11,6 +11,7 @@ final class SessionViewModel: ObservableObject {
     @Published var pantallaAutenticacion: PantallaAutenticacion = .iniciarSesion
     @Published var estaCargando = false
     @Published var mensajeError: String?
+    @Published var mensajeAviso: String?
     @Published var usuarioActual: User?
     @Published var rolActual: UserRole?
     @Published var estaAutenticado = false
@@ -179,6 +180,7 @@ final class SessionViewModel: ObservableObject {
 
         estaCargando = true
         mensajeError = nil
+        mensajeAviso = nil
 
         defer {
             estaCargando = false
@@ -197,7 +199,10 @@ final class SessionViewModel: ObservableObject {
                         usuarioId: usuarioActual.id.uuidString,
                         data: imageData
                     )
-                } catch {}
+                } catch {
+                    let detalle = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    mensajeAviso = "Se guardaron tus datos, pero la foto no pudo actualizarse. \(detalle)"
+                }
             }
 
             try await SupabaseManager.shared.actualizarPerfil(

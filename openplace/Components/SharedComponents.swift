@@ -138,30 +138,33 @@ struct BusinessImageView: View {
     @ObservedObject private var imageStore = LocalImageStore.shared
 
     var body: some View {
-        ZStack {
-            let _ = imageStore.version
-            if let imagenLocal = LocalImageStore.shared.imagenNegocioLocal(negocioId: business.id) {
-                Image(uiImage: imagenLocal)
-                    .resizable()
-                    .scaledToFill()
-            } else if let imageURL = business.imageURL, let url = URL(string: imageURL) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    default:
-                        fallbackImage
+        GeometryReader { proxy in
+            ZStack {
+                let _ = imageStore.version
+                if let imagenLocal = LocalImageStore.shared.imagenNegocioLocal(negocioId: business.id) {
+                    Image(uiImage: imagenLocal)
+                        .resizable()
+                        .scaledToFill()
+                } else if let imageURL = business.imageURL, let url = URL(string: imageURL) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        default:
+                            fallbackImage
+                        }
                     }
+                } else {
+                    fallbackImage
                 }
-            } else {
-                fallbackImage
             }
+            .frame(width: proxy.size.width, height: height)
+            .clipped()
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
-        .clipped()
     }
 
     private var fallbackImage: some View {

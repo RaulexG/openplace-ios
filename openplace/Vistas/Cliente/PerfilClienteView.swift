@@ -154,7 +154,11 @@ struct PerfilClienteView: View {
             telefonoOriginal = telefono
             estaEditando = false
         }
-        mensajeAlerta = guardado ? "Perfil actualizado" : (sesion.mensajeError ?? "No se pudo guardar tu perfil")
+        if guardado {
+            mensajeAlerta = sesion.mensajeAviso ?? "Perfil actualizado"
+        } else {
+            mensajeAlerta = sesion.mensajeError ?? "No se pudo guardar tu perfil"
+        }
         mostrarAlerta = true
     }
 

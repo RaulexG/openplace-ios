@@ -302,9 +302,60 @@ final class SupabaseManager {
         return Set(filas.compactMap { textoHora($0.appointmentTime) })
     }
 
+    func obtenerHorasBloqueadas(
+        negocioId: String,
+        fecha: Date,
+        duracionMinutos: Int,
+        candidatas: [String]
+    ) async throws -> Set<String> {
+        guard !candidatas.isEmpty else { return [] }
+
+        let filas: [CitaOcupadaConServicioFila] = try await client
+            .from("appointments")
+            .select("appointment_time, service_id")
+            .eq("business_id", value: negocioId)
+            .eq("appointment_date", value: formateadorFechaServidor.string(from: fecha))
+            .neq("status", value: AppointmentStatus.cancelled.rawValue)
+            .execute()
+            .value
+
+        let servicios = try await obtenerServicios(negocioId: negocioId)
+        let duracionesPorServicio = Dictionary(uniqueKeysWithValues: servicios.map { ($0.id, $0.durationMinutes) })
+
+        let citasExistentes = filas.compactMap { fila -> (String, Int)? in
+            guard let hora = textoHora(fila.appointmentTime) else { return nil }
+            return (hora, duracionesPorServicio[fila.serviceId] ?? 30)
+        }
+
+        return Set(candidatas.filter { candidata in
+            citasExistentes.contains { existente in
+                hayTraslape(
+                    inicioA: candidata,
+                    duracionA: duracionMinutos,
+                    inicioB: existente.0,
+                    duracionB: existente.1
+                )
+            }
+        })
+    }
+
     func crearCita(customerId: String, businessId: String, serviceId: String, fecha: Date) async throws {
         guard fecha > Date() else {
             throw OpenPlaceError.datosInvalidos
+        }
+
+        let servicios = try await obtenerServicios(negocioId: businessId)
+        let duracionServicio = servicios.first(where: { $0.id == serviceId })?.durationMinutes ?? 30
+        let horaSolicitada = textoHora(formateadorHoraServidor.string(from: fecha)) ?? formateadorHoraUI.string(from: fecha)
+        let bloqueadas = try await obtenerHorasBloqueadas(
+            negocioId: businessId,
+            fecha: fecha,
+            duracionMinutos: duracionServicio,
+            candidatas: [horaSolicitada]
+        )
+
+        if bloqueadas.contains(horaSolicitada) {
+            throw OpenPlaceError.horarioOcupado
         }
 
         let cita = NuevaCita(
@@ -542,6 +593,28 @@ final class SupabaseManager {
         )
     }
 
+    private func hayTraslape(
+        inicioA: String,
+        duracionA: Int,
+        inicioB: String,
+        duracionB: Int
+    ) -> Bool {
+        guard
+            let rangoA = rangoHora(inicio: inicioA, duracion: duracionA),
+            let rangoB = rangoHora(inicio: inicioB, duracion: duracionB)
+        else {
+            return false
+        }
+
+        return rangoA.inicio < rangoB.fin && rangoA.fin > rangoB.inicio
+    }
+
+    private func rangoHora(inicio: String, duracion: Int) -> (inicio: Date, fin: Date)? {
+        guard let inicioFecha = formateadorHoraUI.date(from: inicio) else { return nil }
+        let finFecha = Calendar.current.date(byAdding: .minute, value: duracion, to: inicioFecha) ?? inicioFecha
+        return (inicioFecha, finFecha)
+    }
+
     private func obtenerPerfilesPorIds(_ ids: [String]) async throws -> [Profile] {
         guard !ids.isEmpty else { return [] }
 
@@ -690,6 +763,16 @@ private struct HorarioOcupadoFila: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case appointmentTime = "appointment_time"
+    }
+}
+
+private struct CitaOcupadaConServicioFila: Decodable {
+    let appointmentTime: String?
+    let serviceId: String
+
+    enum CodingKeys: String, CodingKey {
+        case appointmentTime = "appointment_time"
+        case serviceId = "service_id"
     }
 }
 
